@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Staff Panel</title>
+    <script src="https://cdn.jsdelivr.net/npm/web3@1.7.5/dist/web3.min.js"></script>
+</head>
+
+<body style="font-family: Arial; margin: 30px;">
+    <h2>Maintenance Staff Panel</h2>
+
+    <button onclick="connectWallet()">Connect Wallet</button>
+    <p id="walletStatus">Not connected</p>
+
+    <button onclick="loadAssigned()">Load Assigned Complaints</button>
+
+    <table border="1" cellpadding="8" id="staffTable" style="margin-top:20px;">
+        <tr>
+            <th>ID</th>
+            <th>Name</th>
+            <th>Room</th>
+            <th>Description</th>
+            <th>Status</th>
+            <th>Resolve</th>
+        </tr>
+    </table>
+
+<script>
+const contractAddress = "0x7CB34FBE31f40Dcb4d2fc87fF7746879f1e288fa";
+
+const contractABI = [
+  {"inputs":[],"stateMutability":"nonpayable","type":"constructor"},
+  {"anonymous":false,"inputs":[{"indexed":false,"internalType":"uint256","name":"complaintId","type":"uint256"},{"indexed":true,"internalType":"address","name":"studentWallet","type":"address"},{"indexed":false,"internalType":"uint256","name":"closedAt","type":"uint256"}],"name":"ComplaintClosed","type":"event"},
+  {"anonymous":false,"inputs":[{"indexed":false,"internalType":"uint256","name":"complaintId","type":"uint256"},{"indexed":false,"internalType":"string","name":"studentName","type":"string"},{"indexed":false,"internalType":"string","name":"roomNumber","type":"string"},{"indexed":true,"internalType":"address","name":"studentWallet","type":"address"},{"indexed":false,"internalType":"uint256","name":"createdAt","type":"uint256"}],"name":"ComplaintRegistered","type":"event"},
+  {"anonymous":false,"inputs":[{"indexed":false,"internalType":"uint256","name":"complaintId","type":"uint256"},{"indexed":true,"internalType":"address","name":"staff","type":"address"}],"name":"StaffAssigned","type":"event"},
+  {"anonymous":false,"inputs":[{"indexed":false,"internalType":"uint256","name":"complaintId","type":"uint256"},{"indexed":false,"internalType":"enum HostelComplaintSystem.Status","name":"newStatus","type":"uint8"}],"name":"StatusUpdated","type":"event"},
+  {"inputs":[{"internalType":"address","name":"_staff","type":"address"}],"name":"addMaintenanceStaff","outputs":[],"stateMutability":"nonpayable","type":"function"},
+  {"inputs":[{"internalType":"uint256","name":"_id","type":"uint256"},{"internalType":"address","name":"_staff","type":"address"}],"name":"assignStaff","outputs":[],"stateMutability":"nonpayable","type":"function"},
+  {"inputs":[{"internalType":"uint256","name":"","type":"uint256"}],"name":"complaints","outputs":[{"internalType":"uint256","name":"complaintId","type":"uint256"},{"internalType":"string","name":"studentName","type":"string"},{"internalType":"string","name":"roomNumber","type":"string"},{"internalType":"string","name":"description","type":"string"},{"internalType":"address","name":"studentWallet","type":"address"},{"internalType":"enum HostelComplaintSystem.Status","name":"status","type":"uint8"},{"internalType":"address","name":"assignedStaff","type":"address"},{"internalType":"uint256","name":"createdAt","type":"uint256"},{"internalType":"uint256","name":"resolvedAt","type":"uint256"}],"stateMutability":"view","type":"function"},
+  {"inputs":[{"internalType":"uint256","name":"_id","type":"uint256"}],"name":"confirmAndClose","outputs":[],"stateMutability":"nonpayable","type":"function"},
+  {"inputs":[],"name":"getAllComplaints","outputs":[{"components":[{"internalType":"uint256","name":"complaintId","type":"uint256"},{"internalType":"string","name":"studentName","type":"string"},{"internalType":"string","name":"roomNumber","type":"string"},{"internalType":"string","name":"description","type":"string"},{"internalType":"address","name":"studentWallet","type":"address"},{"internalType":"enum HostelComplaintSystem.Status","name":"status","type":"uint8"},{"internalType":"address","name":"assignedStaff","type":"address"},{"internalType":"uint256","name":"createdAt","type":"uint256"},{"internalType":"uint256","name":"resolvedAt","type":"uint256"}],"internalType":"struct HostelComplaintSystem.Complaint[]","name":"","type":"tuple[]"}],"stateMutability":"view","type":"function"},
+  {"inputs":[{"internalType":"address","name":"","type":"address"}],"name":"maintenanceStaff","outputs":[{"internalType":"bool","name":"","type":"bool"}],"stateMutability":"view","type":"function"},
+  {"inputs":[{"internalType":"uint256","name":"_id","type":"uint256"}],"name":"markResolved","outputs":[],"stateMutability":"nonpayable","type":"function"},
+  {"inputs":[],"name":"nextComplaintId","outputs":[{"internalType":"uint256","name":"","type":"uint256"}],"stateMutability":"view","type":"function"},
+  {"inputs":[{"internalType":"string","name":"_studentName","type":"string"},{"internalType":"string","name":"_roomNumber","type":"string"},{"internalType":"string","name":"_description","type":"string"}],"name":"registerComplaint","outputs":[],"stateMutability":"nonpayable","type":"function"},
+  {"inputs":[],"name":"warden","outputs":[{"internalType":"address","name":"","type":"address"}],"stateMutability":"view","type":"function"}
+];
+
+let web3;
+let contract;
+let currentAccount;
+
+async function connectWallet() {
+    if (!window.ethereum) {
+        alert("MetaMask required");
+        return;
+    }
+
+    web3 = new Web3(window.ethereum);
+
+    // Force Sepolia
+    try {
+        await window.ethereum.request({
+            method: "wallet_switchEthereumChain",
+            params: [{ chainId: "0xaa36a7" }],
+        });
+    } catch (err) {
+        if (err.code === 4902) {
+            await window.ethereum.request({
+                method: "wallet_addEthereumChain",
+                params: [{
+                    chainId: "0xaa36a7",
+                    chainName: "Sepolia Test Network",
+                    rpcUrls: ["https://rpc.sepolia.org"],
+                    nativeCurrency: { name: "SepoliaETH", symbol: "ETH", decimals: 18 },
+                    blockExplorerUrls: ["https://sepolia.etherscan.io/"]
+                }]
+            });
+        } else {
+            alert("Network error: " + err.message);
+            return;
+        }
+    }
+
+    const accounts = await window.ethereum.request({ method: "eth_requestAccounts" });
+    currentAccount = accounts[0];
+    contract = new web3.eth.Contract(contractABI, contractAddress);
+    document.getElementById("walletStatus").innerText = "Connected ✔ " + currentAccount;
+}
+
+async function loadAssigned() {
+    if (!contract || !currentAccount) {
+        alert("Connect wallet first");
+        return;
+    }
+
+    const complaints = await contract.methods.getAllComplaints().call();
+    const table = document.getElementById("staffTable");
+
+    table.innerHTML = `
+        <tr>
+            <th>ID</th>
+            <th>Name</th>
+            <th>Room</th>
+            <th>Description</th>
+            <th>Status</th>
+            <th>Resolve</th>
+        </tr>
+    `;
+
+    complaints.forEach(c => {
+        if (
+            c.assignedStaff &&
+            c.assignedStaff.toLowerCase() === currentAccount.toLowerCase() &&
+            Number(c.status) === 1   // InProgress
+        ) {
+            const row = table.insertRow();
+            row.insertCell(0).innerText = c.complaintId;
+            row.insertCell(1).innerText = c.studentName;
+            row.insertCell(2).innerText = c.roomNumber;
+            row.insertCell(3).innerText = c.description;
+            row.insertCell(4).innerText = "In Progress";
+            row.insertCell(5).innerHTML =
+                `<button onclick="resolve(${c.complaintId})">Mark Resolved</button>`;
+        }
+    });
+}
+
+async function resolve(id) {
+    contract.methods.markResolved(id)
+        .send({ from: currentAccount })
+        .then(() => alert("Complaint Resolved ✔"))
+        .catch(err => alert("Error: " + err.message));
+}
+</script>
+
+</body>
+</html>
